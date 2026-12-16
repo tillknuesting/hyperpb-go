@@ -17,6 +17,7 @@ package hyperpb
 import (
 	"errors"
 	"fmt"
+	"math"
 	"unsafe"
 	_ "unsafe"
 
@@ -24,13 +25,14 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/runtime/protoiface"
 
-	"buf.build/go/hyperpb/internal/debug"
 	"buf.build/go/hyperpb/internal/tdp/dynamic"
 	"buf.build/go/hyperpb/internal/tdp/empty"
 	"buf.build/go/hyperpb/internal/tdp/vm"
 	"buf.build/go/hyperpb/internal/xprotoreflect"
 	"buf.build/go/hyperpb/internal/xunsafe"
 )
+
+const invalidColdIndex = math.MinInt32
 
 var (
 	_ proto.Message        = new(Message)
@@ -152,21 +154,7 @@ func (m *Message) Has(fd protoreflect.FieldDescriptor) bool {
 	return m.impl.Has(fd)
 }
 
-// Clear panics, unless this message has not been unmarshaled yet.
-//
-// Clear implements [protoreflect.Message].
-func (m *Message) Clear(protoreflect.FieldDescriptor) {
-	if m.Shared().impl.Src == nil {
-		return
-	}
-	panic(debug.Unsupported())
-}
-
-// Reset panics, unless this message has not been unmarshaled yet
-//
-// Implements an interface used to speed up [proto.Reset]. It is not part of
-// the [protoreflect.Message] interface.
-func (m *Message) Reset() { m.Clear(nil) }
+// Clear, Reset, Set, Mutable, NewField, and SetUnknown are implemented in mutate.go.
 
 // Initialized returns whether m contains any unset required fields.
 //
@@ -244,29 +232,54 @@ func (m *Message) Initialized() error {
 //
 // Get implements [protoreflect.Message].
 func (m *Message) Get(fd protoreflect.FieldDescriptor) protoreflect.Value {
-	return m.impl.Get(fd)
+	if m == nil {
+		panic("called Get on nil hyperpb.Message")
+	}
+	f := m.impl.Type().ByDescriptor(fd)
+	if !f.IsValid() {
+		return protoreflect.ValueOf(nil)
+	}
+	if fd.IsList() {
+		v := f.Get(unsafe.Pointer(&m.impl))
+		if !v.IsValid() || v.List().Len() == 0 {
+			return protoreflect.ValueOfList(emptyList{fd: fd, elemTy: f.Message})
+		}
+		if m.IsValid() {
+			if slot := dynamic.GetField[byte](&m.impl, f.Offset); slot != nil {
+				return protoreflect.ValueOfList(&mutableList{
+					shared: m.impl.Shared,
+					slot:   unsafe.Pointer(slot),
+					fd:     fd,
+					elemTy: f.Message,
+				})
+			}
+		}
+		return v
+	}
+	if fd.IsMap() {
+		v := f.Get(unsafe.Pointer(&m.impl))
+		if !v.IsValid() || v.Map().Len() == 0 {
+			return protoreflect.ValueOfMap(emptyMap{fd: fd, valTy: f.Message})
+		}
+		if m.IsValid() {
+			if pp := dynamic.GetField[*byte](&m.impl, f.Offset); pp != nil {
+				return protoreflect.ValueOfMap(&mutableMap{
+					shared: m.impl.Shared,
+					slot:   pp,
+					fd:     fd,
+					valTy:  f.Message,
+				})
+			}
+		}
+		return v
+	}
+	if v := f.Get(unsafe.Pointer(&m.impl)); v.IsValid() {
+		return v
+	}
+	return fd.Default()
 }
 
-// Set panics.
-//
-// Set implements [protoreflect.Message].
-func (m *Message) Set(protoreflect.FieldDescriptor, protoreflect.Value) {
-	panic(debug.Unsupported())
-}
-
-// Mutable panics.
-//
-// Mutable implements [protoreflect.Message].
-func (m *Message) Mutable(protoreflect.FieldDescriptor) protoreflect.Value {
-	panic(debug.Unsupported())
-}
-
-// NewField panics.
-//
-// NewField implements [protoreflect.Message].
-func (m *Message) NewField(protoreflect.FieldDescriptor) protoreflect.Value {
-	panic(debug.Unsupported())
-}
+// Set, Mutable, and NewField are implemented in mutate.go.
 
 // WhichOneof reports which field within the oneof is populated,
 // returning nil if none are populated.
@@ -316,15 +329,7 @@ func (m *Message) GetUnknown() protoreflect.RawFields {
 	return out
 }
 
-// SetUnknown panics, unless raw is zero-length, in which case it does nothing.
-//
-// SetUnknown implements [protoreflect.Message].
-func (m *Message) SetUnknown(raw protoreflect.RawFields) {
-	if len(raw) == 0 {
-		return
-	}
-	panic(debug.Unsupported())
-}
+// SetUnknown is implemented in mutate.go.
 
 // IsValid reports whether the message is valid.
 //
@@ -337,7 +342,7 @@ func (m *Message) SetUnknown(raw protoreflect.RawFields) {
 //
 // IsValid implements [protoreflect.Message].
 func (m *Message) IsValid() bool {
-	return m != nil
+	return m != nil && m.impl.ColdIndex != invalidColdIndex
 }
 
 // ProtoMethods returns optional fast-path implementations of various operations.

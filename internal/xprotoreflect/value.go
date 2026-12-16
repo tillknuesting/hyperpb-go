@@ -18,6 +18,7 @@ package xprotoreflect
 
 import (
 	"fmt"
+	"math"
 	"unsafe"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -82,6 +83,52 @@ func GetString(v protoreflect.Value) string {
 	}
 
 	return unsafe.String(r.data, r.num)
+}
+
+// TryGetString extracts a string without allocating; reports false on type mismatch.
+func TryGetString(v protoreflect.Value) (string, bool) {
+	r := unwrapValue(v)
+	if r.typ != xunsafe.AnyType("") {
+		return "", false
+	}
+	return unsafe.String(r.data, r.num), true
+}
+
+// TryGetInt extracts an integer without allocating; reports false on type mismatch.
+func TryGetInt[T Int](v protoreflect.Value) (T, bool) {
+	var z T
+	r := unwrapValue(v)
+	if r.typ != xunsafe.AnyType(z) {
+		return 0, false
+	}
+	return T(r.num), true
+}
+
+// TryGetBool extracts a bool without allocating; reports false on type mismatch.
+func TryGetBool(v protoreflect.Value) (bool, bool) {
+	r := unwrapValue(v)
+	if r.typ != xunsafe.AnyType(false) {
+		return false, false
+	}
+	return r.num != 0, true
+}
+
+// GetFloat32 extracts a float32 without allocating; panics if not float32.
+func GetFloat32(v protoreflect.Value) float32 {
+	r := unwrapValue(v)
+	if r.typ != xunsafe.AnyType(float32(0)) {
+		panic(typeMismatch(protoreflect.ValueOfFloat32(0), v))
+	}
+	return float32(math.Float64frombits(r.num))
+}
+
+// GetFloat64 extracts a float64 without allocating; panics if not float64.
+func GetFloat64(v protoreflect.Value) float64 {
+	r := unwrapValue(v)
+	if r.typ != xunsafe.AnyType(float64(0)) {
+		panic(typeMismatch(protoreflect.ValueOfFloat64(0), v))
+	}
+	return math.Float64frombits(r.num)
 }
 
 // GetRawInt pulls the raw integer value out of v.

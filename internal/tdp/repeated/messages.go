@@ -75,6 +75,7 @@ func (m Messages[M]) Values() iter.Seq[*M] {
 					return
 				}
 			}
+			return
 		}
 
 		for _, p := range slice.CastUntyped[*M](m.Raw).Raw() {
@@ -97,6 +98,7 @@ func (m Messages[M]) All() iter.Seq2[int, *M] {
 				}
 				i++
 			}
+			return
 		}
 
 		for i, p := range slice.CastUntyped[*M](m.Raw).Raw() {

@@ -20,18 +20,24 @@ import (
 	"math"
 	"unsafe"
 
+	"buf.build/go/hyperpb/internal/arena"
 	"buf.build/go/hyperpb/internal/debug"
 	"buf.build/go/hyperpb/internal/xunsafe"
 )
 
+// arenaFlag occupies bit 63 of a Range.
+//
+// Normal zero-copy ranges encode (offset uint32 | len uint32<<32) where Protobuf
+// wire buffers are strictly < 2 GiB (len <= math.MaxInt32), so bit 63 is always 0.
+// When bit 63 is 1, the remaining 63 bits hold the arena address of a
+// length-prefixed byte slice ([len uint32][bytes...]) allocated inside Shared.arena.
+// Because arena memory stays alive as long as the owning Shared/Message is live,
+// this requires zero GC write barriers and zero per-call heap allocations.
+const arenaFlag Range = 1 << 63
+
 // Range is a representation of a []byte as a slice relative to some larger byte
-// array, such as the source of a parsed message.
-//
-// This is a packed representation of a value with the layout
-//
-//	struct {
-//	  offset, len uint32
-//	}
+// array (bit 63 == 0), or as a pointer to an arena-allocated length-prefixed
+// byte slice (bit 63 == 1).
 //
 // The zero value faithfully represents an empty slice.
 type Range uint64
@@ -43,12 +49,42 @@ func New(src *byte, start *byte, len int) Range {
 	return NewRaw(offset, len)
 }
 
-// NewRaw is like newZC, but it only takes the offset and length.
+// NewRaw is like New, but it only takes the offset and length.
 func NewRaw(offset, len int) Range {
-	debug.Assert(offset <= math.MaxUint32 && len <= math.MaxUint32,
+	debug.Assert(offset <= math.MaxUint32 && len <= math.MaxInt32,
 		"offset too large for zc: [%d:%d]", offset, len)
 	return Range(offset) | Range(len)<<32
 }
+
+// AllocBytes copies b into arena a as a length-prefixed blob and returns an
+// arena-tagged Range. Returns 0 for empty slices.
+func AllocBytes(a *arena.Arena, b []byte) Range {
+	if len(b) == 0 {
+		return 0
+	}
+	debug.Assert(len(b) <= math.MaxInt32, "arena bytes too large: %d", len(b))
+	p := a.Alloc(4 + len(b))
+	*xunsafe.Cast[uint32](p) = uint32(len(b))
+	copy(unsafe.Slice(xunsafe.Add(p, 4), len(b)), b)
+	return arenaFlag | Range(xunsafe.AddrOf(p))
+}
+
+// AllocString copies s into arena a as a length-prefixed blob and returns an
+// arena-tagged Range. Returns 0 for empty strings.
+func AllocString(a *arena.Arena, s string) Range {
+	if len(s) == 0 {
+		return 0
+	}
+	debug.Assert(len(s) <= math.MaxInt32, "arena string too large: %d", len(s))
+	p := a.Alloc(4 + len(s))
+	*xunsafe.Cast[uint32](p) = uint32(len(s))
+	copy(unsafe.Slice(xunsafe.Add(p, 4), len(s)), s)
+	return arenaFlag | Range(xunsafe.AddrOf(p))
+}
+
+// IsArena reports whether this Range points to an arena-allocated blob rather
+// than an offset inside the parse source buffer.
+func (r Range) IsArena() bool { return r&arenaFlag != 0 }
 
 // Start returns the start offset of this slice within its source.
 func (r Range) Start() int { return int(uint32(r)) }
@@ -57,13 +93,27 @@ func (r Range) Start() int { return int(uint32(r)) }
 func (r Range) End() int { return r.Start() + r.Len() }
 
 // Len returns the length of this Range.
-func (r Range) Len() int { return int(r >> 32) }
+func (r Range) Len() int {
+	if r&arenaFlag != 0 {
+		p := xunsafe.Addr[uint32](r &^ arenaFlag).AssertValid()
+		return int(*p)
+	}
+	return int(r >> 32)
+}
 
 // Bytes converts this Range into a byte slice, given its source.
 //
 // NOTE: Go refuses to inline this function sometimes. Range.String does not
 // appear to have this problem.
 func (r Range) Bytes(src *byte) []byte {
+	if r&arenaFlag != 0 {
+		p := xunsafe.Addr[byte](r &^ arenaFlag).AssertValid()
+		n := int(*xunsafe.Cast[uint32](p))
+		if n == 0 {
+			return nil
+		}
+		return unsafe.Slice(xunsafe.Add(p, 4), n)
+	}
 	if r.Len() == 0 {
 		return nil
 	}
@@ -72,6 +122,14 @@ func (r Range) Bytes(src *byte) []byte {
 
 // String converts this Range into a string, given its source.
 func (r Range) String(src *byte) string {
+	if r&arenaFlag != 0 {
+		p := xunsafe.Addr[byte](r &^ arenaFlag).AssertValid()
+		n := int(*xunsafe.Cast[uint32](p))
+		if n == 0 {
+			return ""
+		}
+		return unsafe.String(xunsafe.Add(p, 4), n)
+	}
 	if r.Len() == 0 {
 		return ""
 	}
@@ -80,6 +138,10 @@ func (r Range) String(src *byte) string {
 
 // Format implements [fmt.Formatter].
 func (r Range) Format(s fmt.State, verb rune) {
+	if r&arenaFlag != 0 {
+		debug.Fprintf("arena(%#x,len=%d)", uint64(r&^arenaFlag), r.Len()).Format(s, verb)
+		return
+	}
 	debug.Fprintf("[%d:%d]", r.Start(), r.End()).Format(s, verb)
 }
 
@@ -94,6 +156,17 @@ type ExtractFrom struct {
 // This exists to work around inlining failure in certain places in the parser.
 func (e ExtractFrom) Bytes(raw uint64) []byte {
 	r := Range(raw)
+	if r&arenaFlag != 0 {
+		p := xunsafe.Addr[byte](r &^ arenaFlag).AssertValid()
+		n := int(*xunsafe.Cast[uint32](p))
+		if n == 0 {
+			return nil
+		}
+		return unsafe.Slice(xunsafe.Add(p, 4), n)
+	}
+	if r.Len() == 0 {
+		return nil
+	}
 	p := (*byte)(unsafe.Add(unsafe.Pointer(e.Src), r.Start()))
 	return unsafe.Slice(p, r.Len())
 }

@@ -40,7 +40,7 @@ func (e *ExtensionsFromRegistry) FindExtensionsByMessage(
 	r := (*protoregistry.Types)(e)
 	out := make([]protoreflect.ExtensionDescriptor, 0, r.NumExtensionsByMessage(name))
 	r.RangeExtensionsByMessage(name, func(extn protoreflect.ExtensionType) bool {
-		out = append(out, extn.TypeDescriptor().Descriptor())
+		out = append(out, extn.TypeDescriptor())
 		return true
 	})
 	return out

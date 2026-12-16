@@ -57,8 +57,8 @@ type Table[K Key, V any] struct {
 
 	// There is a soft and a hard cap. The soft cap is how many elements can be
 	// inserted before the table needs to be rehashed, while hard is the actual
-	// allocated limit.
-	len, soft, hard uint32
+	// allocated limit. deleted counts tombstones (fills existing 4-byte padding).
+	len, soft, hard, deleted uint32
 
 	// Instrumentation stats.
 	metrics *Metrics
@@ -240,8 +240,8 @@ func (t *Table[K, V]) LookupFunc(k []byte, extract func(K) []byte) *V {
 //
 // Returns nil if the table would grow too large.
 func (t *Table[K, V]) Insert(k K, extract func(K) []byte) *V {
-	if t.len == t.soft {
-		return nil // Tell the caller to reallocate.
+	if t.len+t.deleted >= t.soft {
+		return nil // Tell the caller to reallocate (also clears tombstones).
 	}
 
 	var idx int
@@ -272,6 +272,48 @@ func (t *Table[K, V]) Insert(k K, extract func(K) []byte) *V {
 	return values.Get(idx)
 }
 
+// Delete removes k from the table and reports whether it was present.
+func (t *Table[K, V]) Delete(k K) bool {
+	if t == nil || t.len == 0 {
+		return false
+	}
+	h := t.seed.u64(zext(k))
+	idx, occupied := t.search(h, k)
+	if !occupied {
+		return false
+	}
+	t.deleteAt(idx)
+	return true
+}
+
+// DeleteFunc removes variable-length key k from the table and reports whether
+// it was present.
+func (t *Table[K, V]) DeleteFunc(k []byte, extract func(K) []byte) bool {
+	if t == nil || t.len == 0 {
+		return false
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := t.searchFunc(h, k, extract)
+	if !occupied {
+		return false
+	}
+	t.deleteAt(idx)
+	return true
+}
+
+func (t *Table[K, V]) deleteAt(idx int) {
+	ctrl := xunsafe.Cast[xunsafe.VLA[byte]](t.ctrl())
+	mirrored := t.mirrorIndex(idx)
+	*ctrl.Get(idx) = deleted
+	*ctrl.Get(mirrored) = deleted
+	var zk K
+	var zv V
+	*t.keys().Get(idx) = zk
+	*t.values().Get(idx) = zv
+	t.len--
+	t.deleted++
+}
+
 func (t *Table[K, V]) mirrorIndex(idx int) int {
 	mask := int(t.hard - 1)
 	cloned := ctrlSize - 1
@@ -289,19 +331,16 @@ func (t *Table[K, V]) All() iter.Seq2[K, V] {
 		keys := t.keys()
 		vals := t.values()
 
-		len := t.len
+		rem := t.len
 		for i := range int(t.hard) / ctrlSize {
-			ctrl := *ctrl.Get(i)
-			for j := range 8 {
-				var ok bool
-				ctrl, ok = ctrl.next()
-				if !ok {
-					continue
-				}
-
-				k := i*ctrlSize + j
-				len--
-				if !yield(*keys.Get(k), *vals.Get(k)) || len == 0 {
+			occ := ctrl.Get(i).x0 & 0x8080_8080_8080_8080
+			base := i * ctrlSize
+			for occ != 0 {
+				j := bits.TrailingZeros64(occ) >> 3
+				occ &= occ - 1
+				k := base + j
+				rem--
+				if !yield(*keys.Get(k), *vals.Get(k)) || rem == 0 {
 					return
 				}
 			}

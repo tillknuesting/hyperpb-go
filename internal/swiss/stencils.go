@@ -1059,7 +1059,7 @@ func InitU64xP(t *Table[uint64, unsafe.Pointer], len int, from *Table[uint64, un
 
 func InsertU8xU8(t *Table[uint8, uint8], k uint8, extract func(uint8) []byte) *uint8 {
 	_ = (*Table[uint8, uint8]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1092,7 +1092,7 @@ func InsertU8xU8(t *Table[uint8, uint8], k uint8, extract func(uint8) []byte) *u
 }
 func InsertU32xU8(t *Table[uint32, uint8], k uint32, extract func(uint32) []byte) *uint8 {
 	_ = (*Table[uint32, uint8]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1125,7 +1125,7 @@ func InsertU32xU8(t *Table[uint32, uint8], k uint32, extract func(uint32) []byte
 }
 func InsertU64xU8(t *Table[uint64, uint8], k uint64, extract func(uint64) []byte) *uint8 {
 	_ = (*Table[uint64, uint8]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1158,7 +1158,7 @@ func InsertU64xU8(t *Table[uint64, uint8], k uint64, extract func(uint64) []byte
 }
 func InsertU8xU32(t *Table[uint8, uint32], k uint8, extract func(uint8) []byte) *uint32 {
 	_ = (*Table[uint8, uint32]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1191,7 +1191,7 @@ func InsertU8xU32(t *Table[uint8, uint32], k uint8, extract func(uint8) []byte) 
 }
 func InsertU32xU32(t *Table[uint32, uint32], k uint32, extract func(uint32) []byte) *uint32 {
 	_ = (*Table[uint32, uint32]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1224,7 +1224,7 @@ func InsertU32xU32(t *Table[uint32, uint32], k uint32, extract func(uint32) []by
 }
 func InsertU64xU32(t *Table[uint64, uint32], k uint64, extract func(uint64) []byte) *uint32 {
 	_ = (*Table[uint64, uint32]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1257,7 +1257,7 @@ func InsertU64xU32(t *Table[uint64, uint32], k uint64, extract func(uint64) []by
 }
 func InsertU8xU64(t *Table[uint8, uint64], k uint8, extract func(uint8) []byte) *uint64 {
 	_ = (*Table[uint8, uint64]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1290,7 +1290,7 @@ func InsertU8xU64(t *Table[uint8, uint64], k uint8, extract func(uint8) []byte) 
 }
 func InsertU32xU64(t *Table[uint32, uint64], k uint32, extract func(uint32) []byte) *uint64 {
 	_ = (*Table[uint32, uint64]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1323,7 +1323,7 @@ func InsertU32xU64(t *Table[uint32, uint64], k uint32, extract func(uint32) []by
 }
 func InsertU64xU64(t *Table[uint64, uint64], k uint64, extract func(uint64) []byte) *uint64 {
 	_ = (*Table[uint64, uint64]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1356,7 +1356,7 @@ func InsertU64xU64(t *Table[uint64, uint64], k uint64, extract func(uint64) []by
 }
 func InsertU8xP(t *Table[uint8, unsafe.Pointer], k uint8, extract func(uint8) []byte) *unsafe.Pointer {
 	_ = (*Table[uint8, unsafe.Pointer]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1389,7 +1389,7 @@ func InsertU8xP(t *Table[uint8, unsafe.Pointer], k uint8, extract func(uint8) []
 }
 func InsertU32xP(t *Table[uint32, unsafe.Pointer], k uint32, extract func(uint32) []byte) *unsafe.Pointer {
 	_ = (*Table[uint32, unsafe.Pointer]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 
@@ -1422,7 +1422,7 @@ func InsertU32xP(t *Table[uint32, unsafe.Pointer], k uint32, extract func(uint32
 }
 func InsertU64xP(t *Table[uint64, unsafe.Pointer], k uint64, extract func(uint64) []byte) *unsafe.Pointer {
 	_ = (*Table[uint64, unsafe.Pointer]).Insert
-	if t.len == t.soft {
+	if t.len+t.deleted >= t.soft {
 		return nil
 	}
 

@@ -17,6 +17,7 @@ package tdp
 import (
 	"fmt"
 	"iter"
+	"sync"
 	_ "unsafe"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -133,6 +134,14 @@ type Aux struct {
 	// Negative numbers are the complement of a message field which
 	// might contain required fields.
 	Required []int32
+
+	// Precompiled backward-marshaling field table, sorted by ascending field number.
+	MarshalFields []MarshalField
+	IsMessageSet  bool
+
+	// Lazily initialized read-only invalid zero *hyperpb.Message returned by MessageType.Zero().
+	ZeroOnce sync.Once
+	ZeroMsg  any
 }
 
 // TypeLayout is layout information for a [Type]. Only for debugging.

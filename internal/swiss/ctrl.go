@@ -27,6 +27,7 @@ const (
 	highs = lows << 7
 
 	empty    = 0x00
+	deleted  = 0x7e // tombstone: bit 7 is 0 (not occupied) and != empty (does not halt probing)
 	ctrlSize = int(unsafe.Sizeof(ctrl{}))
 )
 
@@ -92,9 +93,9 @@ func (c ctrl) matches(needle ctrl) ctrl {
 }
 
 // next rotates this control word by 8 and returns whether the low byte
-// was nonzero.
+// is occupied (bit 7 set; empty=0x00 and deleted=0x7e both have bit 7 clear).
 func (c ctrl) next() (ctrl, bool) {
-	ok := c.x0&0xff != 0
+	ok := c.x0&0x80 != 0
 	c.x0 = bits.RotateLeft64(c.x0, -8)
 	return c, ok
 }

@@ -36,3 +36,21 @@ func Decode[T tdp.Number](raw T) T {
 func Decode64[T tdp.Number](raw uint64) T {
 	return Decode(T(raw))
 }
+
+// Encode32 zigzag-encodes a signed 32-bit integer into a uint32.
+func Encode32(v int32) uint32 {
+	return uint32((v << 1) ^ (v >> 31))
+}
+
+// Encode64 zigzag-encodes a signed 64-bit integer into a uint64.
+func Encode64(v int64) uint64 {
+	return uint64((v << 1) ^ (v >> 63))
+}
+
+// Encode zigzag-encodes a signed 32-bit or 64-bit integer into a uint64.
+func Encode[T ~int32 | ~int64](v T) uint64 {
+	if unsafe.Sizeof(v) == 4 {
+		return uint64(Encode32(int32(v)))
+	}
+	return Encode64(int64(v))
+}

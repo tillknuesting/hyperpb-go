@@ -2,6 +2,8 @@
 
 # hyperpb
 
+> **Fork notice (`tillknuesting/hyperpb-go`):** This fork extends upstream `bufbuild/hyperpb-go` with **full GC-safe `protoreflect` read/write mutation** (`Set`, `Clear`, `Reset`, `Mutable`, `NewField`, `SetUnknown`, COW lists, tombstone-deleting/resizing SwissTable maps, cross-arena adoption — passing Google's `prototest.Message` suite) and a **single-pass table-driven backward marshaler** (`Marshal`, `MarshalDeterministic`, `MarshalAppend`, and `ProtoMethods().Marshal` — 5–13× faster than upstream's fallback and matching/beating `vtprotobuf` without codegen). See [`READ_WRITE_EXTENSIONS.md`](READ_WRITE_EXTENSIONS.md) for architecture details and benchmarks.
+
 `hyperpb` is a highly optimized dynamic message library for Protobuf or read-only
 workloads. It is designed to be a drop-in replacement for
 [`dynamicpb`][dynamicpb],

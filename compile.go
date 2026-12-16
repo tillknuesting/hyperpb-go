@@ -76,7 +76,8 @@ func (*backend) SelectArchetype(fd protoreflect.FieldDescriptor, prof profile.Fi
 }
 
 func (*backend) PopulateMethods(methods *protoiface.Methods) {
-	methods.Flags = protoiface.SupportUnmarshalDiscardUnknown
+	methods.Flags = protoiface.SupportUnmarshalDiscardUnknown | protoiface.SupportMarshalDeterministic
+	methods.Marshal = marshalShim
 	methods.Unmarshal = unmarshalShim
 	methods.CheckInitialized = requiredShim
 }

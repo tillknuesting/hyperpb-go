@@ -187,6 +187,13 @@ func (c *compiler) compile(md protoreflect.MessageDescriptor) *tdp.Type {
 		}
 	}
 
+	for _, ty := range lib.Types {
+		ty.BuildMarshalPlan()
+		if ty.IsMessageSet {
+			ty.Methods.Marshal = nil
+		}
+	}
+
 	if debug.Enabled {
 		runtime.SetFinalizer(lib.Base, func(t *tdp.Type) {
 			c.log("finalizer", "%p:%s", t, t.Descriptor.FullName())

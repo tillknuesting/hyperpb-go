@@ -22,7 +22,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"buf.build/go/hyperpb/internal/tdp"
-	"buf.build/go/hyperpb/internal/tdp/empty"
+	"buf.build/go/hyperpb/internal/tdp/dynamic"
 	"buf.build/go/hyperpb/internal/tdp/profile"
 	"buf.build/go/hyperpb/internal/xunsafe"
 )
@@ -69,7 +69,13 @@ func (t *MessageType) New() protoreflect.Message {
 //
 // Zero implements [protoreflect.MessageType].
 func (t *MessageType) Zero() protoreflect.Message {
-	return empty.NewMessage(&t.impl)
+	t.impl.ZeroOnce.Do(func() {
+		sh := new(dynamic.Shared)
+		dm := sh.New(&t.impl)
+		dm.ColdIndex = invalidColdIndex
+		t.impl.ZeroMsg = wrapMessage(dm)
+	})
+	return t.impl.ZeroMsg.(*Message)
 }
 
 // Format implements [fmt.Formatter].
