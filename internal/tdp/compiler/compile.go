@@ -66,9 +66,21 @@ type Options struct {
 //
 // Panics if md is too complicated (i.e. it exceeds internal limitations for the compiler).
 func Compile(md protoreflect.MessageDescriptor, options Options) *tdp.Type {
+	lib := CompileAll([]protoreflect.MessageDescriptor{md}, options)
+	return lib.Types[md]
+}
+
+// CompileAll compiles all given message descriptors (and all transitively
+// referenced message descriptors) into a single shared [tdp.Library].
+//
+// Panics if any descriptor exceeds internal compiler limits.
+func CompileAll(mds []protoreflect.MessageDescriptor, options Options) *tdp.Library {
+	if len(mds) == 0 {
+		return &tdp.Library{Types: make(map[protoreflect.MessageDescriptor]*tdp.Type)}
+	}
 	c := &compiler{
 		Options: options,
-		root:    md,
+		root:    mds[0],
 
 		types:   make(map[protoreflect.MessageDescriptor]*ir),
 		sccInfo: make(map[*scc.Component[*ir]]*sccInfo),
@@ -76,7 +88,7 @@ func Compile(md protoreflect.MessageDescriptor, options Options) *tdp.Type {
 		fdCache: make(map[protoreflect.MessageDescriptor][]protoreflect.ExtensionDescriptor),
 	}
 
-	return c.compile(md)
+	return c.compileAll(mds)
 }
 
 // compiler converts descriptors into [tdp.Type]s.
@@ -93,15 +105,26 @@ type compiler struct {
 	fdCache map[protoreflect.MessageDescriptor][]protoreflect.FieldDescriptor
 }
 
-func (c *compiler) compile(md protoreflect.MessageDescriptor) *tdp.Type {
+func (c *compiler) compileAll(mds []protoreflect.MessageDescriptor) *tdp.Library {
 	if debug.Enabled {
 		if profile, ok := c.Profile.(*profile.Recorder); ok {
 			c.log("pgo", "\n%s", profile.Dump())
 		}
 	}
 
-	c.recurse(md)
-	c.dag = scc.Sort(c.types[md], func(ty *ir) iter.Seq[*ir] {
+	roots := make([]*ir, 0, len(mds))
+	for _, md := range mds {
+		if md == nil || md.IsMapEntry() {
+			continue
+		}
+		c.recurse(md)
+		roots = append(roots, c.types[md])
+	}
+	if len(roots) == 0 {
+		return &tdp.Library{Types: make(map[protoreflect.MessageDescriptor]*tdp.Type)}
+	}
+
+	c.dag = scc.SortAll(roots, func(ty *ir) iter.Seq[*ir] {
 		return func(yield func(*ir) bool) {
 			for _, t := range ty.t {
 				md := fieldMessage(t.d)
@@ -200,9 +223,8 @@ func (c *compiler) compile(md protoreflect.MessageDescriptor) *tdp.Type {
 		})
 	}
 
-	entry := lib.Types[md]
-	c.log("done", "%v", entry)
-	return entry
+	c.log("done", "%d types", len(lib.Types))
+	return lib
 }
 
 // profile returns profiling information for fd in the compiler's current

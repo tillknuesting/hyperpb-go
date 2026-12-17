@@ -87,6 +87,11 @@ func (m *Message) Shared() *Shared {
 	return wrapShared(m.impl.Shared)
 }
 
+// HyperMessage implements [Wrapper], returning m.
+func (m *Message) HyperMessage() *Message {
+	return m
+}
+
 // ProtoReflect implements [proto.Message].
 func (m *Message) ProtoReflect() protoreflect.Message {
 	return m
