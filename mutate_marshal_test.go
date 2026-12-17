@@ -329,6 +329,13 @@ func TestCopyOnWriteListsAndCrossArenaAdoption(t *testing.T) {
 	assert.Equal(t, float32(14.25), wGot.WeatherStations[1].Temperature)
 }
 
+func TestZeroSharedFreeNoPanic(t *testing.T) {
+	t.Parallel()
+	var s hyperpb.Shared
+	s.Free()
+	s.Free()
+}
+
 func mdFields(md protoreflect.MessageDescriptor) protoreflect.FieldDescriptors {
 	return md.Fields()
 }
