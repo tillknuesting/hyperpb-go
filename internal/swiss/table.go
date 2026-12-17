@@ -301,6 +301,84 @@ func (t *Table[K, V]) DeleteFunc(k []byte, extract func(K) []byte) bool {
 	return true
 }
 
+// Stenciled zero-allocation LookupFunc/DeleteFunc helpers for string-keyed maps
+// (calling the concrete searchFuncU64x* stencils ensures extract never escapes).
+
+func LookupFuncU64xU8(t *Table[uint64, uint8], k []byte, extract func(uint64) []byte) *uint8 {
+	if t == nil || t.len == 0 {
+		return nil
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU8(t, h, k, extract)
+	if !occupied {
+		return nil
+	}
+	return t.values().Get(idx)
+}
+
+func LookupFuncU64xU32(t *Table[uint64, uint32], k []byte, extract func(uint64) []byte) *uint32 {
+	if t == nil || t.len == 0 {
+		return nil
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU32(t, h, k, extract)
+	if !occupied {
+		return nil
+	}
+	return t.values().Get(idx)
+}
+
+func LookupFuncU64xU64(t *Table[uint64, uint64], k []byte, extract func(uint64) []byte) *uint64 {
+	if t == nil || t.len == 0 {
+		return nil
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU64(t, h, k, extract)
+	if !occupied {
+		return nil
+	}
+	return t.values().Get(idx)
+}
+
+func DeleteFuncU64xU8(t *Table[uint64, uint8], k []byte, extract func(uint64) []byte) bool {
+	if t == nil || t.len == 0 {
+		return false
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU8(t, h, k, extract)
+	if !occupied {
+		return false
+	}
+	t.deleteAt(idx)
+	return true
+}
+
+func DeleteFuncU64xU32(t *Table[uint64, uint32], k []byte, extract func(uint64) []byte) bool {
+	if t == nil || t.len == 0 {
+		return false
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU32(t, h, k, extract)
+	if !occupied {
+		return false
+	}
+	t.deleteAt(idx)
+	return true
+}
+
+func DeleteFuncU64xU64(t *Table[uint64, uint64], k []byte, extract func(uint64) []byte) bool {
+	if t == nil || t.len == 0 {
+		return false
+	}
+	h := t.seed.bytes(k)
+	idx, occupied := searchFuncU64xU64(t, h, k, extract)
+	if !occupied {
+		return false
+	}
+	t.deleteAt(idx)
+	return true
+}
+
 func (t *Table[K, V]) deleteAt(idx int) {
 	ctrl := xunsafe.Cast[xunsafe.VLA[byte]](t.ctrl())
 	mirrored := t.mirrorIndex(idx)

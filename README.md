@@ -2,7 +2,12 @@
 
 # hyperpb
 
-> **Fork notice (`tillknuesting/hyperpb-go`):** This fork extends upstream `bufbuild/hyperpb-go` with **full GC-safe `protoreflect` read/write mutation** (`Set`, `Clear`, `Reset`, `Mutable`, `NewField`, `SetUnknown`, COW lists, tombstone-deleting/resizing SwissTable maps, cross-arena adoption — passing Google's `prototest.Message` suite) and a **single-pass table-driven backward marshaler** (`Marshal`, `MarshalDeterministic`, `MarshalAppend`, and `ProtoMethods().Marshal` — 5–13× faster than upstream's fallback and matching/beating `vtprotobuf` without codegen). See [`READ_WRITE_EXTENSIONS.md`](READ_WRITE_EXTENSIONS.md) for architecture details and benchmarks.
+> **Fork notice (`tillknuesting/hyperpb-go`):** This fork extends upstream `bufbuild/hyperpb-go` with:
+> 1. **Tier 1 — Single-pass table-driven backward marshaler** (`Marshal`, `MarshalDeterministic`, `MarshalAppend`, and `ProtoMethods().Marshal` — 5–13× faster than upstream's fallback and matching/beating `vtprotobuf` without codegen),
+> 2. **Tier 2 — Full GC-safe `protoreflect` read/write mutation** (`Set`, `Clear`, `Reset`, `Mutable`, `NewField`, `SetUnknown`, COW lists, tombstone-deleting/resizing SwissTable maps, cross-arena adoption — passing Google's `prototest.Message` suite), and
+> 3. **Tier 3 — Zero-reflection, zero-allocation typed field handles & declarative struct binder** (`Bind[S]` / `MustBind[S]` — 6.7–7.8× faster field reads than `protoreflect` with 0 allocs, and 0-alloc Read-Modify-Write beating `vtprotobuf` codegen by **1.31×–2.48×**).
+>
+> See [`READ_WRITE_EXTENSIONS.md`](READ_WRITE_EXTENSIONS.md) for architecture details, API examples, and benchmarks.
 
 `hyperpb` is a highly optimized dynamic message library for Protobuf or read-only
 workloads. It is designed to be a drop-in replacement for

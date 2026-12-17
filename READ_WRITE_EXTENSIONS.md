@@ -1,8 +1,11 @@
-# Read/Write & Fast-Marshal Extensions (`tillknuesting/hyperpb-go`)
+# Read/Write, Fast-Marshal & Typed Accessor Extensions (`tillknuesting/hyperpb-go`)
 
-Upstream [`bufbuild/hyperpb-go`](https://github.com/bufbuild/hyperpb-go) is strictly read-only: mutating `protoreflect.Message` methods panic, and `proto.Marshal` falls back to generic `protoreflect` encoding.
+Upstream [`bufbuild/hyperpb-go`](https://github.com/bufbuild/hyperpb-go) is strictly read-only: mutating `protoreflect.Message` methods panic, `proto.Marshal` falls back to generic `protoreflect` encoding, and reading fields requires `protoreflect.Value` boxing.
 
-This fork adds **Tier 1 (Fast Single-Pass Backward Marshal)** and **Tier 2 (Full GC-Safe `protoreflect` Mutation)** while keeping **0% overhead on the parser hot path**.
+This fork adds three tiers while keeping **0% overhead on the parser hot path**:
+- **Tier 1:** Single-Pass Table-Driven Backward Marshaler (`Marshal`, `MarshalDeterministic`, `MarshalAppend`, `ProtoMethods().Marshal`).
+- **Tier 2:** Full GC-Safe `protoreflect` Mutation (passing Google's `prototest.Message` conformance suite).
+- **Tier 3:** Zero-Reflection, Zero-Allocation Typed Field Handles & Declarative Struct Binder (`Bind[S]` / `MustBind[S]`).
 
 ---
 
@@ -27,43 +30,85 @@ Upstream `hyperpb` uses pointer-free message slabs (`xunsafe.StoreNoWB`, zero GC
 - **Cross-arena adoption (`adoptMessage`):** Assigning a message from another `Shared` arena or any foreign `protoreflect.Message` (such as standard gencode structs) deep-copies it into the target message's `Shared.arena`, so freeing the source arena can never dangle pointers.
 - **Full `protoreflect` conformance:** Implemented `Set`, `Clear`, `Reset`, `Mutable`, `NewField`, `SetUnknown`, `MessageType.Zero()` returning an invalid `*Message`, and zero-alloc `xprotoreflect` extractors — enabling standard `proto.Clone`, `proto.Merge`, and passing Google's official `prototest.Message` conformance suite.
 
+### 3. Tier 3 — Zero-Reflection Typed Field Handles & `MustBind[S]` ([`access.go`](access.go))
+Even with arena allocation and backward marshaling, `protoreflect` still boxes `protoreflect.Value`, `&immutableMap`, `&immutableList`, and `&mutableMap` on the Go heap (`~1,282–1,448 ns, 3 allocs` just to read 6 fields + 1 map entry; `1 alloc / 49 B` on Read-Modify-Write).
+
+Tier 3 binds each field's compiled byte offset, presence bit, and storage layout **once at startup** into strongly-typed Go value handles — eliminating all runtime reflection, interface boxing, and map-wrapper allocations without generating a single line of `.pb.go` code:
+
+```go
+type EventFields struct {
+	ID     hyperpb.ScalarField[uint64]
+	Type   hyperpb.ScalarField[pb.EventType] // accepts generated Go enum types directly!
+	UserID hyperpb.ScalarField[uint64]
+	IsBot  hyperpb.BoolField
+	Page   hyperpb.StringField
+	Attrs  hyperpb.StringStringMapField
+}
+
+// Once at startup (resolves snake_case, `hyperpb:"name"`, or `hyperpb:"<number>"` tags):
+var evF = hyperpb.MustBind[EventFields](evType)
+
+// Per-request hot path — 0 heap allocs/op end-to-end:
+m := shared.NewMessage(evType)
+_ = m.Unmarshal(wire, hyperpb.WithAllowAlias(true))
+evF.Page.Set(m, "/checkout/confirmed")
+evF.Attrs.Set(m, "enriched_by", "edge-gateway-eu1")
+out, _ := m.MarshalAppend(buf[:0])
+shared.Free()
+```
+
+- **Supported handle types:**
+  - Singular / optional / oneof: `ScalarField[T]` (`~int32 | ~int64 | ~uint32 | ~uint64 | ~float32 | ~float64`), `BoolField`, `StringField`, `BytesField`, `MessageField` (`Get`, `Has`, `Set`, `Clear`, `Mutable`, `Type`). Handles proto2 non-zero defaults, `-0.0` float presence, multi-variant oneof switching, and cold fields.
+  - Repeated lists: `ScalarListField[T]` (regular, packed fixed, zigzag `sint32`/`sint64`, COW spill, zero-copy `Slice()`), `BoolListField`, `StringListField`, `BytesListField`, `MessageListField` (`AppendNew`, `Values`).
+  - Maps: `StringStringMapField`, `StringBytesMapField`, `StringBoolMapField`, `StringScalarMapField[V]`, `StringMessageMapField`, `IntStringMapField[K]`, `IntScalarMapField[K, V]` (`Len`, `Get`, `Has`, `Set`, `Delete`, `Clear`, `All`).
+- **Stenciled non-generic SwissTable lookup/delete ([`internal/swiss/table.go`](internal/swiss/table.go)):** Concrete `LookupFuncU64x{U8,U32,U64}` and `DeleteFuncU64x{U8,U32,U64}` keep `zc.ExtractFrom.Bytes` stack-allocated so string-keyed map `Get`, `Set`, and `Delete` run at **0 allocs/op**.
+- **Runtime type safety:** Every handle stores its owning `*tdp.Library` and `TypeOffset` and panics immediately if called with a `*Message` of a different type.
+
 ---
 
 ## Verification
 
 - **Google `prototest.Message` conformance suite** (`TestPrototestConformance`): 100% pass across 12 message types including `weatherv1.WeatherReport`, `structpb.Struct`, `Scalars`, `Repeated`, `Maps` (all 192 map key/value combinations), `MessageMaps`, `Oneof`, `Graph`, `Groups` (proto2), `Proto2Strings` (editions), `Extensions`, and `descriptorpb.FileDescriptorProto`.
 - **Full wire corpus round-trip** (`TestMarshalCorpus` + `TestUnmarshal`): 100% pass across all `internal/testdata` specimens (`descriptor`, `groups`, `maps`, `oneof`, `repeated`, `rsb/{log,mesh,minecraft,mk48}`, `scalars`, `tags`) verifying `proto.Marshal`, `m.Marshal`, `m.MarshalDeterministic`, and `m.MarshalAppend`.
+- **Tier 3 typed accessors & 0-alloc proof** (`TestTypedAccessors*`): End-to-end scalar/enum/oneof/repeated/map parity against `protoreflect`, `testing.AllocsPerRun == 0.0` across `Unmarshal → Typed Map Get/Set/Delete → MarshalAppend`, and wrong-type / invalid-tag / zero-handle panic guards.
 - **GC safety, COW, `proto.Clone`/`proto.Merge`, UTF-8, & `-race`:** Tested with `runtime.GC()` stress, cross-arena `Shared.Free()`, input-buffer immutability checks, and `go test -race` (with `checkptr` enabled on all new packages).
 
 ---
 
 ## Benchmarks (Raspberry Pi 4 `linux/arm64`, Go 1.27.4)
 
-Measured on the 5 payloads from [`golang-protobuf-json`](https://github.com/tillknuesting/golang-protobuf-json) (min of 3 runs, `-benchtime=400ms`, zero codegen, full UTF-8 validation):
+Measured on the 5 payloads from [`golang-protobuf-json`](https://github.com/tillknuesting/golang-protobuf-json) (min of 3 runs, `-benchtime=500ms`, zero codegen, full UTF-8 validation):
 
-### Marshal
+### Tier 1 — Marshal
 
 | Payload | Stock `hyperpb v0.1.3` fallback | Stock `protobuf v1.36.12` | `vtprotobuf` (codegen) | `hyperpb-rw` (`m.Marshal()`) | `hyperpb-rw` (`MarshalAppend`) | Speedup vs stock `hyperpb` |
 |---|--:|--:|--:|--:|--:|--:|
-| **SmallEvent** (155 B) | 6,421 ns | 4,620 ns (13 allocs) | 1,088 ns (1 alloc) | **1,030 ns** (1 alloc) | **845 ns** (0 allocs) | **6.2×** (7.6× append) |
-| **MediumOrder** (481 B) | 22,542 ns | 10,647 ns (25 allocs) | 2,638 ns (1 alloc) | **3,353 ns** (1 alloc) | **2,743 ns** (0 allocs) | **6.7×** (8.2× append) |
-| **LargeBatch** (78,836 B) | 4,252,183 ns | 2,153,273 ns (6,001 allocs) | 492,633 ns (1 alloc) | **474,767 ns** (1 alloc) | **419,241 ns** (0 allocs) | **9.0×** (10.1× append) |
-| **Telemetry** (36,039 B) | 773,105 ns | 82,699 ns (1 alloc) | 97,496 ns (1 alloc) | **80,903 ns** (1 alloc) | **58,392 ns** (0 allocs, 617 MB/s) | **9.6×** (13.2× append) |
-| **LogEntry** (1,766 B) | 24,402 ns | 23,657 ns (81 allocs) | 6,060 ns (1 alloc) | **4,692 ns** (1 alloc) | **3,036 ns** (0 allocs, 582 MB/s) | **5.2×** (8.0× append) |
+| **SmallEvent** (155 B) | 6,421 ns | 4,620 ns (13 allocs) | 1,269 ns (1 alloc) | **1,052 ns** (1 alloc) | **830 ns** (0 allocs) | **6.1×** (7.7× append) |
+| **MediumOrder** (481 B) | 22,542 ns | 10,647 ns (25 allocs) | 3,040 ns (1 alloc) | **3,548 ns** (1 alloc) | **2,746 ns** (0 allocs) | **6.4×** (8.2× append) |
+| **LargeBatch** (78,836 B) | 4,252,183 ns | 2,153,273 ns (6,001 allocs) | 499,770 ns (1 alloc) | **495,581 ns** (1 alloc) | **435,232 ns** (0 allocs) | **8.6×** (9.8× append) |
+| **Telemetry** (36,039 B) | 773,105 ns | 82,699 ns (1 alloc) | 113,982 ns (1 alloc) | **90,413 ns** (1 alloc) | **58,927 ns** (0 allocs, 612 MB/s) | **8.6×** (13.1× append) |
+| **LogEntry** (1,766 B) | 24,402 ns | 23,657 ns (81 allocs) | 6,592 ns (1 alloc) | **5,168 ns** (1 alloc) | **3,047 ns** (0 allocs, 580 MB/s) | **4.7×** (8.0× append) |
 
-### RoundTrip (`Marshal` + `Unmarshal`) & Unmarshal Regression Check
+### Full RoundTrip (`Marshal` + `Unmarshal`) & Unmarshal Regression Check
 
 | Payload | Stock `protobuf v1.36.12` | `vtprotobuf` (codegen) | `hyperpb-rw` (default) | `hyperpb-rw-arena` (0 allocs) | `hyperpb-rw-arena` Unmarshal |
 |---|--:|--:|--:|--:|--:|
-| **SmallEvent** | 12,299 ns | 3,542 ns (13 allocs) | 5,353 ns (6 allocs) | **2,186 ns** (0 allocs) | 1,148 ns (0 allocs) |
-| **MediumOrder** | 33,564 ns | 11,463 ns (52 allocs) | 13,081 ns (7 allocs) | **6,533 ns** (0 allocs) | 3,393 ns (0 allocs) |
-| **LargeBatch** | 5,574,161 ns | 1,755,539 ns (5,874 allocs) | 1,769,785 ns (18 allocs) | **912,746 ns** (0 allocs) | 455,322 ns (0 allocs) |
-| **Telemetry** | 219,004 ns | 240,557 ns (6 allocs) | 223,814 ns (6 allocs) | **93,534 ns** (0 allocs) | 32,363 ns (0 allocs, 1,114 MB/s) |
-| **LogEntry** | 64,852 ns | 22,276 ns (61 allocs) | 21,930 ns (8 allocs) | **9,093 ns** (0 allocs) | 5,942 ns (0 allocs) |
+| **SmallEvent** | 12,299 ns | 3,608 ns (13 allocs) | 6,179 ns (6 allocs) | **2,248 ns** (0 allocs) | 1,164 ns (0 allocs) |
+| **MediumOrder** | 33,564 ns | 12,573 ns (52 allocs) | 15,067 ns (7 allocs) | **6,691 ns** (0 allocs) | 3,234 ns (0 allocs) |
+| **LargeBatch** | 5,574,161 ns | 1,732,444 ns (5,874 allocs) | 1,566,377 ns (18 allocs) | **924,314 ns** (0 allocs) | 468,219 ns (0 allocs) |
+| **Telemetry** | 219,004 ns | 249,054 ns (6 allocs) | 217,522 ns (6 allocs) | **93,142 ns** (0 allocs) | 32,308 ns (0 allocs, 1,116 MB/s) |
+| **LogEntry** | 64,852 ns | 23,213 ns (61 allocs) | 25,523 ns (8 allocs) | **9,385 ns** (0 allocs) | 5,858 ns (0 allocs) |
 
-### Tier 2 Read-Modify-Write (`Unmarshal` → mutate string + upsert map entry → `Marshal`)
+### Tier 2 vs Tier 3 Read-Modify-Write (`Unmarshal` → mutate string + upsert map entry → `Marshal`)
 
-| Payload | Stock `protobuf v1.36.12` | `vtprotobuf` (codegen) | `hyperpb-rw-arena` |
-|---|--:|--:|--:|
-| **SmallEvent** | 12,796 ns (1,256 B, 41 allocs) | 3,222 ns (664 B, 12 allocs) | **3,839 ns** (48 B, 1 alloc) |
-| **LogEntry** | 65,447 ns (8,832 B, 225 allocs) | 23,383 ns (6,048 B, 60 allocs) | **10,954 ns** (49 B, 1 alloc) |
+| Payload | Stock `protobuf v1.36.12` | `vtprotobuf` (codegen) | Tier 2 `hyperpb-rw` (`protoreflect`) | **Tier 3 `hyperpb-rw-typed` (`MustBind`)** | Tier 3 vs `vtprotobuf` |
+|---|--:|--:|--:|--:|--:|
+| **SmallEvent** (155 B) | 13,253 ns (1,256 B, 41 allocs) | 3,398 ns (664 B, 12 allocs) | 3,813 ns (48 B, 1 alloc) | **2,599 ns (0 B, 0 allocs)** | **1.31× faster** (5.10× vs official) |
+| **LogEntry** (1,766 B) | 63,579 ns (8,832 B, 225 allocs) | 24,450 ns (6,048 B, 60 allocs) | 11,026 ns (49 B, 1 alloc) | **9,868 ns (0 B, 0 allocs)** | **2.48× faster** (6.44× vs official) |
+
+### Tier 3 FieldRead Microbenchmark (6 fields + 1 map lookup on a decoded message)
+
+| Payload | Upstream `hyperpb` (`protoreflect`) | **Tier 3 `hyperpb-typed` (`MustBind`)** | Generated Go Struct (`*pb.X`) | Tier 3 vs `protoreflect` |
+|---|--:|--:|--:|--:|
+| **SmallEvent** | 1,282 ns (64 B, 3 allocs) | **192.1 ns (0 B, 0 allocs)** | 45.3 ns (0 allocs) | **6.67× faster** (3 → 0 allocs) |
+| **LogEntry** | 1,448 ns (104 B, 3 allocs) | **186.7 ns (0 B, 0 allocs)** | 50.7 ns (0 allocs) | **7.76× faster** (3 → 0 allocs) |
