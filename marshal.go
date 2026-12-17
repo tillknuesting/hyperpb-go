@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"errors"
+	"math"
 	"slices"
 	"sync"
 	"unicode/utf8"
@@ -38,11 +39,17 @@ import (
 	"buf.build/go/hyperpb/internal/zigzag"
 )
 
-var errInvalidUTF8 = errors.New("hyperpb: string field contains invalid UTF-8")
+var (
+	errInvalidUTF8      = errors.New("hyperpb: string field contains invalid UTF-8")
+	errMaxDepthExceeded = errors.New("hyperpb: exceeded max recursion depth")
+	errMessageTooLarge  = errors.New("hyperpb: marshaled message exceeds 2 GiB Protobuf limit")
+)
 
 const (
 	marshalBufInitCap = 4096
 	marshalBufMaxPool = 256 * 1024
+	maxMarshalDepth   = 10000
+	maxMarshalSize    = math.MaxInt32
 )
 
 type marshalScratch struct {
@@ -60,6 +67,7 @@ var marshalPool = sync.Pool{
 type backwardEncoder struct {
 	buf           []byte
 	pos           int
+	depth         int
 	deterministic bool
 }
 
@@ -73,10 +81,16 @@ func (e *backwardEncoder) ensure(n int) {
 //go:noinline
 func (e *backwardEncoder) grow(n int) {
 	used := len(e.buf) - e.pos
+	if n < 0 || used > maxMarshalSize-n {
+		panic(errMessageTooLarge)
+	}
 	need := used + n
 	newCap := len(e.buf) * 2
 	if newCap < need {
 		newCap = need + 4096
+	}
+	if newCap > maxMarshalSize {
+		newCap = maxMarshalSize
 	}
 	nb := make([]byte, newCap)
 	newPos := newCap - used
@@ -302,6 +316,19 @@ func (e *backwardEncoder) marshalMessage(m *dynamic.Message) error {
 	if m == nil {
 		return nil
 	}
+	if e.depth >= maxMarshalDepth {
+		return errMaxDepthExceeded
+	}
+	if len(e.buf)-e.pos > maxMarshalSize {
+		return errMessageTooLarge
+	}
+	e.depth++
+	err := e.marshalMessageBody(m)
+	e.depth--
+	return err
+}
+
+func (e *backwardEncoder) marshalMessageBody(m *dynamic.Message) error {
 	src := m.Shared.Src
 
 	// Unknown fields are appended at the end of the wire message, so write them

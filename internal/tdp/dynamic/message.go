@@ -363,10 +363,14 @@ func (m *Message) Dump() string {
 			}
 
 			if int(field.Size) == layout.Size[zc.Range]() {
-				zc := xunsafe.ByteLoad[zc.Range](data, 0)
-				start, end := zc.Start(), zc.End()
-				if start <= m.Shared.Len && end <= m.Shared.Len && start < end {
-					fmt.Fprintf(buf, " %q", zc.Bytes(m.Shared.Src))
+				r := xunsafe.ByteLoad[zc.Range](data, 0)
+				if r.IsArena() {
+					fmt.Fprintf(buf, " %q", r.Bytes(m.Shared.Src))
+				} else {
+					start, end := r.Start(), r.End()
+					if start <= m.Shared.Len && end <= m.Shared.Len && start < end {
+						fmt.Fprintf(buf, " %q", r.Bytes(m.Shared.Src))
+					}
 				}
 			}
 

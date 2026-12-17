@@ -73,7 +73,7 @@ func Run(m *dynamic.Message, data []byte, options Options) (err error) {
 		panic("hyperpb: attempted to parse message using in-use Context")
 	}
 
-	if len(data) > math.MaxUint32 {
+	if len(data) > math.MaxInt32 {
 		return &ParseError{code: ErrorTooBig}
 	}
 

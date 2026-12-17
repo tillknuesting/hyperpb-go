@@ -160,11 +160,18 @@ func (m *Message) Has(fd protoreflect.FieldDescriptor) bool {
 //
 // Returns an error if any fields are not set.
 func (m *Message) Initialized() error {
+	return m.initializedDepth(0)
+}
+
+func (m *Message) initializedDepth(depth int) error {
 	// NOTE: This method does not implement an interface, but it does need to
 	// match a protoiface method interface. See requiredShim below.
 
 	if !m.IsValid() {
 		return errInvalid
+	}
+	if depth >= maxMarshalDepth {
+		return errMaxDepthExceeded
 	}
 
 	r := m.impl.Type().Required
@@ -200,20 +207,20 @@ func (m *Message) Initialized() error {
 		case empty.Message:
 			continue
 		case *Message:
-			if err := v.Initialized(); err != nil {
+			if err := v.initializedDepth(depth + 1); err != nil {
 				return err
 			}
 		case protoreflect.List:
 			for i := range v.Len() {
-				m := xprotoreflect.GetMessage[*Message](v.Get(i))
-				if err := m.Initialized(); err != nil {
+				sub := xprotoreflect.GetMessage[*Message](v.Get(i))
+				if err := sub.initializedDepth(depth + 1); err != nil {
 					return err
 				}
 			}
 		case protoreflect.Map:
-			for _, v := range v.Range {
-				m := xprotoreflect.GetMessage[*Message](v)
-				if err := m.Initialized(); err != nil {
+			for _, mv := range v.Range {
+				sub := xprotoreflect.GetMessage[*Message](mv)
+				if err := sub.initializedDepth(depth + 1); err != nil {
 					return err
 				}
 			}
@@ -313,6 +320,9 @@ func (m *Message) WhichOneof(od protoreflect.OneofDescriptor) protoreflect.Field
 //
 // GetUnknown implements [protoreflect.Message].
 func (m *Message) GetUnknown() protoreflect.RawFields {
+	if !m.IsValid() {
+		return nil
+	}
 	cold := m.impl.Cold()
 	if cold == nil {
 		return nil
@@ -342,7 +352,7 @@ func (m *Message) GetUnknown() protoreflect.RawFields {
 //
 // IsValid implements [protoreflect.Message].
 func (m *Message) IsValid() bool {
-	return m != nil && m.impl.ColdIndex != invalidColdIndex
+	return m != nil && m.impl.Shared != nil && m.impl.ColdIndex != invalidColdIndex
 }
 
 // ProtoMethods returns optional fast-path implementations of various operations.

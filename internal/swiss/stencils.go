@@ -50,7 +50,7 @@ func InitU8xU8(t *Table[uint8, uint8], len int, from *Table[uint8, uint8], extra
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -80,7 +80,7 @@ func InitU8xU8(t *Table[uint8, uint8], len int, from *Table[uint8, uint8], extra
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -136,7 +136,7 @@ func InitU32xU8(t *Table[uint32, uint8], len int, from *Table[uint32, uint8], ex
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -166,7 +166,7 @@ func InitU32xU8(t *Table[uint32, uint8], len int, from *Table[uint32, uint8], ex
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -222,7 +222,7 @@ func InitU64xU8(t *Table[uint64, uint8], len int, from *Table[uint64, uint8], ex
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -252,7 +252,7 @@ func InitU64xU8(t *Table[uint64, uint8], len int, from *Table[uint64, uint8], ex
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -308,7 +308,7 @@ func InitU8xU32(t *Table[uint8, uint32], len int, from *Table[uint8, uint32], ex
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -338,7 +338,7 @@ func InitU8xU32(t *Table[uint8, uint32], len int, from *Table[uint8, uint32], ex
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -394,7 +394,7 @@ func InitU32xU32(t *Table[uint32, uint32], len int, from *Table[uint32, uint32],
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -424,7 +424,7 @@ func InitU32xU32(t *Table[uint32, uint32], len int, from *Table[uint32, uint32],
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -480,7 +480,7 @@ func InitU64xU32(t *Table[uint64, uint32], len int, from *Table[uint64, uint32],
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -510,7 +510,7 @@ func InitU64xU32(t *Table[uint64, uint32], len int, from *Table[uint64, uint32],
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -566,7 +566,7 @@ func InitU8xU64(t *Table[uint8, uint64], len int, from *Table[uint8, uint64], ex
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -596,7 +596,7 @@ func InitU8xU64(t *Table[uint8, uint64], len int, from *Table[uint8, uint64], ex
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -652,7 +652,7 @@ func InitU32xU64(t *Table[uint32, uint64], len int, from *Table[uint32, uint64],
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -682,7 +682,7 @@ func InitU32xU64(t *Table[uint32, uint64], len int, from *Table[uint32, uint64],
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -738,7 +738,7 @@ func InitU64xU64(t *Table[uint64, uint64], len int, from *Table[uint64, uint64],
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -768,7 +768,7 @@ func InitU64xU64(t *Table[uint64, uint64], len int, from *Table[uint64, uint64],
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -824,7 +824,7 @@ func InitU8xP(t *Table[uint8, unsafe.Pointer], len int, from *Table[uint8, unsaf
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -854,7 +854,7 @@ func InitU8xP(t *Table[uint8, unsafe.Pointer], len int, from *Table[uint8, unsaf
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -910,7 +910,7 @@ func InitU32xP(t *Table[uint32, unsafe.Pointer], len int, from *Table[uint32, un
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -940,7 +940,7 @@ func InitU32xP(t *Table[uint32, unsafe.Pointer], len int, from *Table[uint32, un
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {
@@ -996,7 +996,7 @@ func InitU64xP(t *Table[uint64, unsafe.Pointer], len int, from *Table[uint64, un
 
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -1026,7 +1026,7 @@ func InitU64xP(t *Table[uint64, unsafe.Pointer], len int, from *Table[uint64, un
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {

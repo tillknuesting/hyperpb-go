@@ -66,15 +66,15 @@ type fieldHeader struct {
 }
 
 func (h fieldHeader) checkRead(m *Message) *dynamic.Message {
-	if m == nil || m.impl.TypeOffset != h.typeOffset || m.impl.Shared.Library() != h.lib {
-		panic("hyperpb: typed field handle used with nil or mismatched *Message type")
+	if h.lib == nil || m == nil || m.impl.Shared == nil || m.impl.TypeOffset != h.typeOffset || m.impl.Shared.Library() != h.lib {
+		panic("hyperpb: typed field handle used with nil, uninitialized, or mismatched *Message type")
 	}
 	return &m.impl
 }
 
 func (h fieldHeader) checkWrite(m *Message) *dynamic.Message {
-	if !m.IsValid() || m.impl.TypeOffset != h.typeOffset || m.impl.Shared.Library() != h.lib {
-		panic("hyperpb: typed field handle cannot mutate nil, invalid, or mismatched *Message type")
+	if h.lib == nil || !m.IsValid() || m.impl.TypeOffset != h.typeOffset || m.impl.Shared.Library() != h.lib {
+		panic("hyperpb: typed field handle cannot mutate nil, invalid, uninitialized handle, or mismatched *Message type")
 	}
 	return &m.impl
 }

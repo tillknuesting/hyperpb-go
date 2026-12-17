@@ -82,7 +82,7 @@ type Table[K Key, V any] struct {
 //
 // len is the desired number of elements.
 func Layout[K Key, V any](len int) (size, align int) {
-	if len > maxEntries {
+	if len < 0 || len > maxEntries {
 		panic(fmt.Sprintf("tdp/internal/table: cannot create table of length %d; max is %d", len, maxEntries))
 	}
 
@@ -140,7 +140,7 @@ func (t *Table[K, V]) Init(len int, from *Table[K, V], extract func(K) []byte) *
 	// loop.
 	if extract == nil {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range ctrlSize {
@@ -170,7 +170,7 @@ func (t *Table[K, V]) Init(len int, from *Table[K, V], extract func(K) []byte) *
 		}
 	} else {
 		for i := 0; ; i++ {
-			debug.Assert(i < int(t.hard)/ctrlSize, "infinite loop during copy")
+			debug.Assert(i < int(from.hard)/ctrlSize, "infinite loop during copy")
 
 			ctrl := *ctrl1.Get(i)
 			for j := range 8 {

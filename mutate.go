@@ -197,7 +197,7 @@ func (m *Message) Set(fd protoreflect.FieldDescriptor, v protoreflect.Value) {
 			panic(fmt.Sprintf("hyperpb: cannot Set invalid map on field %s", fd.FullName()))
 		}
 		pp := getMutableField[*byte](dm, f.Offset)
-		if mm, ok := src.(*mutableMap); ok && mm.shared == sh && mm.fd.MapKey().Kind() == fd.MapKey().Kind() && mm.fd.MapValue().Kind() == fd.MapValue().Kind() {
+		if mm, ok := src.(*mutableMap); ok && mm.shared == sh && mm.valTy == f.Message && mm.fd.MapKey().Kind() == fd.MapKey().Kind() && mm.fd.MapValue().Kind() == fd.MapValue().Kind() {
 			if mm.slot == pp {
 				return
 			}
@@ -219,7 +219,7 @@ func (m *Message) Set(fd protoreflect.FieldDescriptor, v protoreflect.Value) {
 			panic(fmt.Sprintf("hyperpb: cannot Set invalid list on field %s", fd.FullName()))
 		}
 		slot := getMutableField[byte](dm, f.Offset)
-		if ml, ok := src.(*mutableList); ok && ml.shared == sh && ml.fd.Kind() == fd.Kind() {
+		if ml, ok := src.(*mutableList); ok && ml.shared == sh && ml.elemTy == f.Message && ml.fd.Kind() == fd.Kind() {
 			if ml.slot == unsafe.Pointer(slot) {
 				return
 			}
@@ -396,19 +396,29 @@ func (m *Message) SetUnknown(raw protoreflect.RawFields) {
 	cold.Unknown = slice.Of(m.impl.Shared.Arena(), r)
 }
 
+const maxAdoptDepth = 10000
+
 // adoptMessage guarantees that the returned *dynamic.Message lives in sh's arena
 // (zero-copy if already in sh with matching type; deep-copied into sh otherwise).
 func adoptMessage(sh *dynamic.Shared, ty *tdp.Type, src protoreflect.Message) *dynamic.Message {
+	return adoptMessageDepth(sh, ty, src, 0)
+}
+
+func adoptMessageDepth(sh *dynamic.Shared, ty *tdp.Type, src protoreflect.Message, depth int) *dynamic.Message {
 	if hm, ok := src.(*Message); ok && hm.impl.Shared == sh && hm.impl.Type() == ty {
 		return &hm.impl
 	}
+	if depth >= maxAdoptDepth {
+		panic("hyperpb: exceeded max recursion depth while adopting message (possible cycle)")
+	}
 	dst := sh.New(ty)
 	dstMsg := wrapMessage(dst)
-	copyProtoMessage(dstMsg, src)
+	copyProtoMessageDepth(dstMsg, src, depth+1)
 	return dst
 }
 
-func copyProtoMessage(dst *Message, src protoreflect.Message) {
+func copyProtoMessageDepth(dst *Message, src protoreflect.Message, depth int) {
+	sh := dst.impl.Shared
 	src.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
 		// Map field descriptor by index/number on dst's descriptor to support
 		// copying from any protoreflect.Message implementation.
@@ -416,7 +426,38 @@ func copyProtoMessage(dst *Message, src protoreflect.Message) {
 		if dstFD == nil {
 			dstFD = fd
 		}
-		dst.Set(dstFD, v)
+		f := dst.checkValidAndField(dstFD)
+		switch {
+		case dstFD.IsMap() && dstFD.MapValue().Kind() == protoreflect.MessageKind:
+			srcMap := v.Map()
+			pp := getMutableField[*byte](&dst.impl, f.Offset)
+			xunsafe.StoreNoWB(pp, (*byte)(nil))
+			dm := &mutableMap{shared: sh, slot: pp, fd: dstFD, valTy: f.Message}
+			srcMap.Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
+				sub := mv.Message()
+				adopted := adoptMessageDepth(sh, f.Message, sub, depth)
+				dm.Set(k, protoreflect.ValueOfMessage(wrapMessage(adopted)))
+				return true
+			})
+		case dstFD.IsList() && (dstFD.Kind() == protoreflect.MessageKind || dstFD.Kind() == protoreflect.GroupKind):
+			srcList := v.List()
+			dst.Clear(dstFD)
+			slot := getMutableField[byte](&dst.impl, f.Offset)
+			dl := &mutableList{shared: sh, slot: unsafe.Pointer(slot), fd: dstFD, elemTy: f.Message}
+			for i := range srcList.Len() {
+				adopted := adoptMessageDepth(sh, f.Message, srcList.Get(i).Message(), depth)
+				dl.Append(protoreflect.ValueOfMessage(wrapMessage(adopted)))
+			}
+		case !dstFD.IsList() && !dstFD.IsMap() && (dstFD.Kind() == protoreflect.MessageKind || dstFD.Kind() == protoreflect.GroupKind):
+			adopted := adoptMessageDepth(sh, f.Message, v.Message(), depth)
+			p := getMutableField[*dynamic.Message](&dst.impl, f.Offset)
+			xunsafe.StoreNoWB(p, adopted)
+			if f.Offset.Number != 0 {
+				xunsafe.ByteStore(&dst.impl, f.Offset.Bit, f.Offset.Number)
+			}
+		default:
+			dst.Set(dstFD, v)
+		}
 		return true
 	})
 	if unk := src.GetUnknown(); len(unk) > 0 {

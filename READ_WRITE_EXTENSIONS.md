@@ -66,12 +66,20 @@ shared.Free()
 
 ---
 
-## Verification
+## Verification & Hardening
 
 - **Google `prototest.Message` conformance suite** (`TestPrototestConformance`): 100% pass across 12 message types including `weatherv1.WeatherReport`, `structpb.Struct`, `Scalars`, `Repeated`, `Maps` (all 192 map key/value combinations), `MessageMaps`, `Oneof`, `Graph`, `Groups` (proto2), `Proto2Strings` (editions), `Extensions`, and `descriptorpb.FileDescriptorProto`.
 - **Full wire corpus round-trip** (`TestMarshalCorpus` + `TestUnmarshal`): 100% pass across all `internal/testdata` specimens (`descriptor`, `groups`, `maps`, `oneof`, `repeated`, `rsb/{log,mesh,minecraft,mk48}`, `scalars`, `tags`) verifying `proto.Marshal`, `m.Marshal`, `m.MarshalDeterministic`, and `m.MarshalAppend`.
 - **Tier 3 typed accessors & 0-alloc proof** (`TestTypedAccessors*`): End-to-end scalar/enum/oneof/repeated/map parity against `protoreflect`, `testing.AllocsPerRun == 0.0` across `Unmarshal → Typed Map Get/Set/Delete → MarshalAppend`, and wrong-type / invalid-tag / zero-handle panic guards.
-- **GC safety, COW, `proto.Clone`/`proto.Merge`, UTF-8, & `-race`:** Tested with `runtime.GC()` stress, cross-arena `Shared.Free()`, input-buffer immutability checks, and `go test -race` (with `checkptr` enabled on all new packages).
+- **Untrusted-input hardening ([`fuzz_rw_test.go`](fuzz_rw_test.go), `TestHardeningRecursionAndBounds`):**
+  - Explicit recursion-depth limits (`maxMarshalDepth = 10000` on `Marshal` & `Initialized`, `maxAdoptDepth = 10000` on cross-arena/foreign `adoptMessage`) — cyclic singular/repeated/map graphs fail cleanly instead of overflowing the Go stack.
+  - Strict 2 GiB (`math.MaxInt32`) bounds on parser wire inputs (`vm.Run`), arena string/bytes blobs (`zc.AllocString`/`zc.AllocBytes` + tag-bit collision guard), and `backwardEncoder.grow`.
+  - Safe zero-value `&hyperpb.Message{}` (`IsValid()` checks `Shared != nil`), uninitialized Tier 3 handle guards (`h.lib == nil`), cross-type `mutableMap`/`mutableList` aliasing checks, and `TAGS=debug` SwissTable shrink-rehash compaction (`from.hard` assert fix).
+- **Differential fuzzing ([`fuzz_rw_test.go`](fuzz_rw_test.go)):** 72,469 coverage-guided fuzz executions across 8 schema shapes against official generated `protobuf-go` with zero failures:
+  - `FuzzMarshalRoundTrip` (**38,587 execs**): arbitrary wire bytes → `Unmarshal (WithAllowAlias)` → `Marshal` / `MarshalDeterministic` / `MarshalAppend` / `proto.Marshal` → decode equality & wire immutability.
+  - `FuzzTier2MutationDifferential` (**16,625 execs**): random `protoreflect` mutation streams (scalars, lists, maps, tombstones, submessages, cross-arena `Shared.Free()`, unknowns, `proto.Clone`, `Reset`) vs official gencode oracle.
+  - `FuzzTier3TypedAccessorsDifferential` (**17,257 execs**): random Tier 3 `MustBind[S]` handle operations (scalars, optional presence, COW lists, string/int SwissTable maps, nested messages) vs official gencode oracle.
+- **GC safety, COW, `proto.Clone`/`proto.Merge`, UTF-8, `-tags=debug`, & `-race`:** Tested with `runtime.GC()` stress, cross-arena `Shared.Free()`, input-buffer immutability checks, `-tags=debug`, and `go test -race` (with `checkptr` enabled on all new packages).
 
 ---
 

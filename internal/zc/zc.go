@@ -51,7 +51,7 @@ func New(src *byte, start *byte, len int) Range {
 
 // NewRaw is like New, but it only takes the offset and length.
 func NewRaw(offset, len int) Range {
-	debug.Assert(offset <= math.MaxUint32 && len <= math.MaxInt32,
+	debug.Assert(offset >= 0 && offset <= math.MaxUint32 && len >= 0 && len <= math.MaxInt32,
 		"offset too large for zc: [%d:%d]", offset, len)
 	return Range(offset) | Range(len)<<32
 }
@@ -62,11 +62,17 @@ func AllocBytes(a *arena.Arena, b []byte) Range {
 	if len(b) == 0 {
 		return 0
 	}
-	debug.Assert(len(b) <= math.MaxInt32, "arena bytes too large: %d", len(b))
+	if len(b) > math.MaxInt32 {
+		panic(fmt.Sprintf("hyperpb: arena bytes length %d exceeds 2 GiB Protobuf limit", len(b)))
+	}
 	p := a.Alloc(4 + len(b))
+	addr := Range(xunsafe.AddrOf(p))
+	if addr&arenaFlag != 0 {
+		panic("hyperpb: arena address collides with Range tag bit")
+	}
 	*xunsafe.Cast[uint32](p) = uint32(len(b))
 	copy(unsafe.Slice(xunsafe.Add(p, 4), len(b)), b)
-	return arenaFlag | Range(xunsafe.AddrOf(p))
+	return arenaFlag | addr
 }
 
 // AllocString copies s into arena a as a length-prefixed blob and returns an
@@ -75,11 +81,17 @@ func AllocString(a *arena.Arena, s string) Range {
 	if len(s) == 0 {
 		return 0
 	}
-	debug.Assert(len(s) <= math.MaxInt32, "arena string too large: %d", len(s))
+	if len(s) > math.MaxInt32 {
+		panic(fmt.Sprintf("hyperpb: arena string length %d exceeds 2 GiB Protobuf limit", len(s)))
+	}
 	p := a.Alloc(4 + len(s))
+	addr := Range(xunsafe.AddrOf(p))
+	if addr&arenaFlag != 0 {
+		panic("hyperpb: arena address collides with Range tag bit")
+	}
 	*xunsafe.Cast[uint32](p) = uint32(len(s))
 	copy(unsafe.Slice(xunsafe.Add(p, 4), len(s)), s)
-	return arenaFlag | Range(xunsafe.AddrOf(p))
+	return arenaFlag | addr
 }
 
 // IsArena reports whether this Range points to an arena-allocated blob rather
